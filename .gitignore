@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+*.egg
+
+# Virtual envs
+.venv/
+venv/
+ENV/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Project / training
+data/
+outputs/
+wandb/
+*.ckpt
+*.pth
+
+# Compiled CUDA ext (rebuild with setup.py develop)
+*.cu.o
