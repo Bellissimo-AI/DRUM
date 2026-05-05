@@ -1,57 +1,165 @@
 # DRUM
 
-**DRUM (Dense Reliability Utilization Module)** is an uncertainty-driven fusion framework for multi-modal bird’s-eye-view (BEV) perception. DRUM represents **spatially heterogeneous sensor reliability** with compact **region-level** latents and **projects** the estimated reliability into **dense spatial maps** for adaptive feature modulation—so that fusion can suppress unreliable cues under localized degradation while preserving complementary information across modalities.
+**DRUM (Dense Reliability Utilization Module)** is a reliability-aware fusion module for multi-modal bird's-eye-view (BEV) 3D object detection.
 
-**Architecture** (paper figure, e.g. `Figure~\ref{fig:drum_architecture}`):
+DRUM improves robustness when camera and LiDAR reliability varies spatially. Instead of using a single global fusion weight, DRUM estimates **dense region-level reliability maps** and uses them to modulate camera and LiDAR BEV features before fusion. This allows the model to suppress unreliable local evidence while preserving useful information from reliable regions.
 
-![DRUM architecture](model_architecture/Model.png)
+<p align="center">
+  <img src="model_architecture/Model.png" width="900">
+</p>
 
-Vector / high-res source: [`model_architecture/Model.pdf`](model_architecture/Model.pdf)
+<p align="center">
+  <b>Overview of DRUM.</b>
+</p>
 
-The implementation builds on a BEVDepth-style pipeline: after reliability-aware fusion, the BEV representation is refined by a lightweight BEV network and fed to a **CenterPoint-style** detection head for **3D object detection**.
+The implementation follows a BEVDepth-style pipeline. After reliability-aware fusion, the fused BEV representation is refined by a lightweight BEV network and passed to a CenterPoint-style detection head for 3D object detection.
 
 ---
 
-## Method (summary)
+## Highlights
 
-We denote BEV features from \(M\) modalities as \(\{X^m\}_{m=1}^{M}\), where \(X^m \in \mathbb{R}^{C \times H \times W}\). The goal is a fused map \(X^f\) that remains robust when sensors degrade **locally** in space. DRUM estimates, for each BEV location \(i\) and modality \(m\), a dense reliability \(G^m_i \in [0,1]\) that gates \(X^m\) before fusion.
+- **Dense reliability-aware fusion** for camera-LiDAR BEV perception.
+- **Adaptive Region Assignment (ARA)** to discover latent reliability regions without hand-crafted partitions.
+- **Region-wise Feature Aggregation (RFA)** to summarize modality-specific evidence inside each reliability region.
+- **Shared Gating Network (SGN)** to predict non-competitive sigmoid gates for each modality.
+- Strong robustness under adverse weather, controlled sensor degradation, and long-range sparsity.
 
-DRUM has three components:
+---
 
-1. **Adaptive Region Assignment (ARA)** — Softly partitions the BEV into \(R\) **latent reliability regions** (not hand-crafted). For efficiency, assignment is computed on a **downsampled** BEV grid with stride \(s_g\) (we use \(s_g=2\)) and upsampled for dense modulation.  
-   - Concatenate multi-modal BEV features, pool to \(X^{cat}_{lr}\), embed with \(Z=\phi(X^{cat}_{lr})\).  
-   - Learnable region queries \(\{q_r\}_{r=1}^{R}\) define prototypical reliability modes.  
-   - Temperature-scaled cosine similarity \(s_{i,r}=\langle \bar{z}_i,\bar{q}_r\rangle/\tau\) yields soft weights \(A_{i,r}=\mathrm{softmax}_r(s_{i,r})\) (we use \(\tau=0.2\), clamped for stability).  
-   - **Entropy** and **balance** regularizers \(\mathcal{L}_{ent}\), \(\mathcal{L}_{bal}\) avoid collapsed or unused regions (target entropy scaled by \(\alpha=0.6\) relative to \(\log R\)).
+## Method Summary
 
-2. **Region-wise Feature Aggregation (RFA)** — Pools each modality’s low-res BEV map \(X^m_{lr}\) into region descriptors \(F_r^m\) using normalized assignment weights \(\tilde{A}_{i,r}\). Each \(F_r^m \in \mathbb{R}^{C_m}\) summarizes evidence inside a shared latent region while remaining **modality-specific**.
+Given BEV features from multiple modalities, DRUM estimates a dense reliability map for each modality and uses it to modulate the corresponding BEV feature before fusion.
 
-3. **Shared Gating Network (SGN)** — For each region \(r\), forms \(h_r=\mathrm{Concat}(F_r^1,\ldots,F_r^M,q_r)\) and predicts **channel-wise** gates \(g_r^m=\sigma(\mathrm{MLP}_m(h_r))\).  
-   - **Non-competitive gating**: sigmoid gates per modality (not softmax competition), so **multiple modalities can be jointly down-weighted**—matching real settings where all sensors degrade together.  
-   - Dense reliability maps mix region gates with assignments: \(G_{lr,i}^m=\sum_r A_{i,r} g_r^m\), then upsample to \(G^m\) on the full BEV grid.  
-   - Fusion: \(X^f = \psi\big(\sum_m T_m(X^m \odot G^m)\big)\) with \(3\times3\) convolutions for \(T_m\) and \(\psi\).
+For camera and LiDAR features, DRUM performs the following steps.
 
-**Training objective:**
+### 1. Adaptive Region Assignment
 
-\[
-\mathcal{L} = \mathcal{L}_{task} + \lambda_{ent}\mathcal{L}_{ent} + \lambda_{bal}\mathcal{L}_{bal}.
-\]
+DRUM partitions the BEV space into a small number of latent reliability regions.
+
+Instead of using fixed spatial grids, DRUM learns region prototypes and softly assigns each BEV location to these regions. The assignment is computed on a downsampled BEV grid for efficiency and then upsampled for dense modulation.
+
+This produces an assignment map:
+
+```text
+A[i, r]
+```
+
+where `i` is a BEV location and `r` is a latent reliability region.
+
+The assignment map indicates how strongly each BEV location belongs to each reliability region.
+
+### 2. Region-wise Feature Aggregation
+
+For each modality, DRUM aggregates BEV features within each reliability region.
+
+This produces modality-specific region descriptors:
+
+```text
+F[r, camera], F[r, lidar]
+```
+
+Each descriptor summarizes the evidence of one modality inside a learned reliability region.
+
+### 3. Shared Gating Network
+
+DRUM predicts reliability gates for each modality and each region.
+
+Unlike softmax-based competitive fusion, DRUM uses independent sigmoid gates. Therefore, camera and LiDAR are not forced to compete with each other. Both modalities can be trusted, suppressed, or partially used depending on local reliability.
+
+The region-level gates are projected back to dense BEV reliability maps:
+
+```text
+G[i, camera], G[i, lidar]
+```
+
+Finally, each modality feature is modulated by its reliability map before fusion:
+
+```text
+camera_feature = camera_feature * camera_reliability
+lidar_feature  = lidar_feature  * lidar_reliability
+```
+
+The modulated features are then fused and passed to the detection head.
+
+---
+
+## Training Objective
+
+DRUM is trained with the standard detection loss and two regularization terms for stable region assignment:
+
+```text
+L_total = L_task + lambda_ent * L_ent + lambda_bal * L_bal
+```
+
+where:
+
+- `L_task` is the 3D object detection loss.
+- `L_ent` encourages confident region assignment.
+- `L_bal` prevents collapse by encouraging balanced region usage.
+
+---
+
+## Experimental Results
+
+We evaluate DRUM on the aiMotive dataset under three robustness-oriented settings:
+
+- Diverse driving scenarios
+- Controlled corner cases
+- Distant object detection beyond 75 m
+
+Metrics are reported as:
+
+```text
+all-point AP / 11-point AP
+```
+
+### Main Results on aiMotive
+
+| Setting | BEVFusion | HyperDUM | DRUM (Ours) | Gain over HyperDUM |
+| --- | ---: | ---: | ---: | ---: |
+| Diverse scenarios | 65.67 / 64.79 | 66.70 / 66.00 | **69.13 / 67.60** | **+2.43 / +1.60** |
+| Corner cases | 63.79 / 62.75 | 65.16 / 64.62 | **68.58 / 67.33** | **+3.42 / +2.71** |
+| Distant scenarios >75 m | 45.84 / 46.87 | 46.52 / 48.27 | **52.20 / 52.68** | **+5.68 / +4.41** |
+
+DRUM consistently improves robustness across diverse driving scenes, controlled sensor corruptions, and long-range detection scenarios. The gains are especially large in distant scenarios, where sparse LiDAR returns and reduced visual resolution make reliable fusion more challenging.
+
+### Key Observations
+
+DRUM shows strong improvements in scenarios where sensor reliability is spatially uneven.
+
+In diverse driving scenarios, DRUM improves the mean performance over HyperDUM by 2.43 all-point AP and 1.60 11-point AP.
+
+In controlled corner cases, DRUM improves over HyperDUM by 3.42 all-point AP and 2.71 11-point AP, showing robustness against both camera-side and LiDAR-side degradation.
+
+In distant scenarios beyond 75 m, DRUM improves over HyperDUM by 5.68 all-point AP and 4.41 11-point AP, demonstrating strong robustness under long-range sparsity.
+
+These results suggest that dense reliability-aware modulation is particularly effective when sensor evidence becomes uneven across space.
 
 ---
 
 ## Dataset
 
-Download and prepare the **aiMotive multimodal dataset** from the official repository:
+Download and prepare the aiMotive multimodal dataset from the official repository:
 
-- https://github.com/aimotive/aimotive_dataset
+https://github.com/aimotive/aimotive_dataset
 
-Point `data_root` in `exps/configs/drum.py` (default: `./data`) to your local dataset root after unpacking.
+After downloading and unpacking the dataset, set `data_root` in:
+
+```text
+exps/configs/drum.py
+```
+
+The default path is:
+
+```text
+./data
+```
 
 ---
 
-## Environment setup
+## Environment Setup
 
-Recommended **conda** environment (Python 3.8, PyTorch 1.9 + CUDA 11.1, OpenMMLab stack):
+We recommend using a conda environment with Python 3.8, PyTorch 1.9, CUDA 11.1, and the OpenMMLab stack used by BEVDepth / MMDet3D-era codebases.
 
 ```bash
 conda create --name drum python=3.8 -y
@@ -66,14 +174,16 @@ mim install mmsegmentation==0.28.0
 mim install mmdet==2.25.1
 pip install mmdet3d==1.0.0.rc4
 
-# If dependency resolution fails on an old pip:
+# If dependency resolution fails on a recent pip version:
 python -m pip install pip==24.0
 
 pip install -r requirements.txt
-python setup.py develop   # builds the voxel_pooling CUDA extension
+python setup.py develop
 ```
 
-Adjust CUDA/PyTorch wheels if your cluster uses a different CUDA toolkit; the versions above match the original BEVDepth / MMDet3D-era stack this codebase targets.
+The final command builds the CUDA extension used for voxel pooling.
+
+If your environment uses a different CUDA toolkit, adjust the PyTorch and torchvision wheels accordingly.
 
 ---
 
@@ -83,20 +193,28 @@ Adjust CUDA/PyTorch wheels if your cluster uses a different CUDA toolkit; the ve
 torchrun --nproc_per_node=4 exps/training.py
 ```
 
-Optional flags:
+The default training setup uses:
 
-- `--light` — 10% linear warmup + cosine LR decay  
-- `--lightNR` — up-weight Night/Rain loss; `--lightNR_weight 1.5 1.3` for custom weights  
-- `--comp` — competitive (softmax) modality gating (ablation; default DRUM uses **non-competitive** SGN)  
-- `--noR1` / `--noR2` — ablate entropy / load-balance regularization  
-- `--ckpt_path /path/to.ckpt` — resume from checkpoint  
+- 10% linear warmup based on max_epochs
+- cosine learning-rate decay
+- non-competitive sigmoid gating
+- entropy regularization
+- load-balance regularization
+
+To resume training, set `ckpt_path` in:
+
+```text
+exps/configs/drum.py
+```
+
+Additional training options follow PyTorch Lightning trainer arguments, such as `max_epochs` and `devices`.
 
 ---
 
 ## Evaluation
 
 ```bash
-torchrun --nproc_per_node=4 exps/eval.py --ckpt_path /path/to.ckpt
+torchrun --nproc_per_node=4 exps/eval.py --ckpt_path /path/to/checkpoint.ckpt
 ```
 
 ---
@@ -104,5 +222,5 @@ torchrun --nproc_per_node=4 exps/eval.py --ckpt_path /path/to.ckpt
 ## Inference
 
 ```bash
-python exps/inference.py --ckpt_path /path/to.ckpt
+python exps/inference.py --ckpt_path /path/to/checkpoint.ckpt
 ```
