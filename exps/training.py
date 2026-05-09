@@ -56,7 +56,7 @@ class BEVDepthLightningModel(LightningModule):
         use_depth_loss=use_depth_loss,
         gating_lambda=gating_lambda,
         depth_lambda=depth_lambda,
-        light_lr_schedule=False,
+        light_lr_schedule=True,
         light_nr_weighting=False,
         light_nr_weight_night=1.3,
         light_nr_weight_rain=1.3,
@@ -558,25 +558,7 @@ def create_trainer(args: Namespace, use_custom_train_sampler: bool = False) -> p
 # CLI argument parsing
 # ----------------------------------------------------------------------
 
-def parse_arguments(argv=None):
-    parent_parser = ArgumentParser(add_help=False)
-    parent_parser = pl.Trainer.add_argparse_args(parent_parser)
-    parent_parser.add_argument('--seed',      type=int, default=0)
-    parent_parser.add_argument('--ckpt_path', type=str, default=None,
-                                help='Resume / evaluate from checkpoint.')
-    parent_parser.add_argument('--light',     dest='light_lr_schedule', action='store_true',
-                                help='10%% warmup + cosine LR decay.')
-    parent_parser.add_argument('--lightNR',   dest='lightNR', action='store_true',
-                                help='Boost Night/Rain loss weight during training.')
-    parent_parser.add_argument('--lightNR_weight', nargs='*', type=float, default=None, metavar='W',
-                                help='Night/Rain loss weights. One value or two (night rain). Default: 1.3.')
-    parent_parser.add_argument('--comp',      dest='competitive_gating', action='store_true',
-                                help='Use competitive softmax gating instead of independent sigmoid.')
-    parent_parser.add_argument('--noR1',      dest='no_R1', action='store_true',
-                                help='Ablate entropy regularization.')
-    parent_parser.add_argument('--noR2',      dest='no_R2', action='store_true',
-                                help='Ablate load-balance regularization.')
-    parser = BEVDepthLightningModel.add_model_specific_args(parent_parser)
+def _trainer_parser_defaults(parser: ArgumentParser) -> ArgumentParser:
     parser.set_defaults(
         deterministic=False,
         max_epochs=10,
@@ -587,39 +569,45 @@ def parse_arguments(argv=None):
         gradient_clip_val=2,
         **trainer_params,
     )
+    return parser
+
+
+def parse_train_arguments(argv=None):
+    """CLI for `exps/training.py`: PyTorch Lightning trainer options + seed only."""
+    parent_parser = ArgumentParser(add_help=False)
+    parent_parser = pl.Trainer.add_argparse_args(parent_parser)
+    parent_parser.add_argument('--seed', type=int, default=0)
+    parser = BEVDepthLightningModel.add_model_specific_args(parent_parser)
+    parser = _trainer_parser_defaults(parser)
+    return parser.parse_args(argv)
+
+
+def parse_arguments(argv=None):
+    """CLI for eval / inference: same as training plus optional `--ckpt_path`."""
+    parent_parser = ArgumentParser(add_help=False)
+    parent_parser = pl.Trainer.add_argparse_args(parent_parser)
+    parent_parser.add_argument('--seed', type=int, default=0)
+    parent_parser.add_argument(
+        '--ckpt_path',
+        type=str,
+        default=None,
+        help='Checkpoint path (overrides exps/configs/drum.py ckpt_path when set).',
+    )
+    parser = BEVDepthLightningModel.add_model_specific_args(parent_parser)
+    parser = _trainer_parser_defaults(parser)
     return parser.parse_args(argv)
 
 
 def main():
-    args = parse_arguments(sys.argv[1:])
+    args = parse_train_arguments(sys.argv[1:])
     args_dict = vars(args).copy()
-    ck = args_dict.pop('ckpt_path', None) or ckpt_path or None
-    light_lr_schedule = args_dict.pop('light_lr_schedule', False)
-    light_nr_weighting = args_dict.pop('lightNR', False)
-    _nr_w = args_dict.pop('lightNR_weight', None)
-    if not _nr_w:
-        light_nr_weight_night = light_nr_weight_rain = 1.3
-    elif len(_nr_w) == 1:
-        light_nr_weight_night = light_nr_weight_rain = float(_nr_w[0])
-    elif len(_nr_w) == 2:
-        light_nr_weight_night, light_nr_weight_rain = float(_nr_w[0]), float(_nr_w[1])
+    ck = ckpt_path
+    model = BEVDepthLightningModel(**args_dict)
+    trainer = create_trainer(args, use_custom_train_sampler=False)
+    if ck:
+        trainer.fit(model, ckpt_path=ck)
     else:
-        raise ValueError('--lightNR_weight: pass 1 or 2 floats')
-
-    model = BEVDepthLightningModel(
-        light_lr_schedule=light_lr_schedule,
-        light_nr_weighting=light_nr_weighting,
-        light_nr_weight_night=light_nr_weight_night,
-        light_nr_weight_rain=light_nr_weight_rain,
-        **args_dict,
-    )
-    trainer_args = Namespace(**{
-        k: v for k, v in vars(args).items()
-        if k not in ('light_lr_schedule', 'lightNR', 'lightNR_weight',
-                     'competitive_gating', 'no_R1', 'no_R2')
-    })
-    trainer = create_trainer(trainer_args, use_custom_train_sampler=light_nr_weighting)
-    trainer.fit(model, ckpt_path=ck) if ck else trainer.fit(model)
+        trainer.fit(model)
 
 
 if __name__ == '__main__':
