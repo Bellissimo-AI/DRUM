@@ -30,8 +30,7 @@ class Renderer:
         self.topdown_image_resize_ratio = 100
         self.save_images = save_images
         self.render_idx = 0
-        #self.out_dir = out_dir
-        self.out_dir = Path('/shared/s1/lab09/mingu/data/aimotive-data/output/pointpillar')
+        self.out_dir = Path(out_dir) if out_dir is not None else Path('./output/renders')
         if self.save_images:
             self.out_dir.mkdir(exist_ok=True, parents=True)
 

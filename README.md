@@ -224,3 +224,22 @@ torchrun --nproc_per_node=4 exps/eval.py --ckpt_path /path/to/checkpoint.ckpt
 ```bash
 python exps/inference.py --ckpt_path /path/to/checkpoint.ckpt
 ```
+
+---
+
+## License
+
+This repository is released under the **Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)**;
+see [`LICENSE`](LICENSE). You may share and adapt the code for **non-commercial**
+research purposes with attribution, and any derivative work must be shared under
+the same license.
+
+The code builds on third-party projects with their own licenses:
+
+- **BEVDepth** (detection pipeline) — MIT License, © 2022 Megvii-BaseDetection.
+- **aiMotive dataset dev-kit** (code under `dataset/src/`) — CC BY-NC-SA 4.0, © aiMotive.
+
+Because the `dataset/src/` code is licensed under the NonCommercial, ShareAlike
+CC BY-NC-SA 4.0, the repository as a whole follows the same terms. Full
+third-party notices are in [`NOTICE`](NOTICE).

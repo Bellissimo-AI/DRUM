@@ -234,8 +234,8 @@ def collate_aim(items: List[Tuple[DataItem, np.ndarray]]):
 
 
 if __name__ == '__main__':
-    root_dir = Path('/s/home/gabor.nemeth/repos/OpenPCDet/data/custom')
-    root_directory = "/shared/s1/lab09/mingu/data/aimotive-data"
+    import sys
+    root_directory = sys.argv[1] if len(sys.argv) > 1 else './data'
     train_dataset = AiMotiveDataset(root_directory, split='train')
     loader = tdata.DataLoader(train_dataset, batch_size=2, shuffle=True, collate_fn=collate_aim)
     for d in loader:
