@@ -1,139 +1,149 @@
-# DRUM
+<div align="center">
 
-**DRUM (Dense Reliability Utilization Module)** is a reliability-aware fusion module for multi-modal bird's-eye-view (BEV) 3D object detection.
+# DRUM: Dense Reliability Utilization Module<br>for Robust Autonomous Driving Perception
 
-DRUM improves robustness when camera and LiDAR reliability varies spatially. Instead of using a single global fusion weight, DRUM estimates **dense region-level reliability maps** and uses them to modulate camera and LiDAR BEV features before fusion. This allows the model to suppress unreliable local evidence while preserving useful information from reliable regions.
+**Junhyung Kim<sup>1</sup>, Mingu Kang<sup>2</sup>, YunSeok Choi<sup>1,&dagger;</sup>**
+
+<sup>1</sup>Sungkyunkwan University &nbsp;&nbsp; <sup>2</sup>Seoul National University
+<br><sup>&dagger;</sup>Corresponding author
+
+**AAAI 2027**
+
+<a href="https://bellissimo-ai.github.io/DRUM-page/"><img src="https://img.shields.io/badge/Project-Page-1f72ff?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Project Page"></a>
+<img src="https://img.shields.io/badge/arXiv-Coming%20Soon-b31b1b?style=for-the-badge&logo=arxiv&logoColor=white" alt="arXiv (soon)">
+<img src="https://img.shields.io/badge/Paper-Coming%20Soon-4b4b4b?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="Paper (soon)">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey?style=for-the-badge" alt="License"></a>
+
+[**Project Page**](https://bellissimo-ai.github.io/DRUM-page/) &nbsp;|&nbsp; **arXiv** (soon) &nbsp;|&nbsp; **Paper** (soon) &nbsp;|&nbsp; [**BibTeX**](#citation)
+
+</div>
 
 <p align="center">
-  <img src="model_architecture/Model.png" width="900">
+  <img src="assets/overview.png" width="100%">
 </p>
 
-<p align="center">
-  <b>Overview of DRUM.</b>
-</p>
+> **TL;DR.** DRUM learns *where* each sensor can be trusted. It groups the BEV space into latent reliability regions, estimates an independent (non-competitive) gate for camera and LiDAR in each region, and projects the gates back to dense BEV maps that modulate each modality before fusion.
 
-The implementation follows a BEVDepth-style pipeline. After reliability-aware fusion, the fused BEV representation is refined by a lightweight BEV network and passed to a CenterPoint-style detection head for 3D object detection.
+---
+
+## News
+
+- **[2026.12]** DRUM has been accepted to **AAAI 2027**. The arXiv version and paper PDF are coming soon.
+
+---
+
+## Abstract
+
+Robust autonomous driving perception requires effective LiDAR-camera fusion to understand complex driving scenes. However, existing Bird's-Eye View (BEV) fusion methods often combine modalities without considering the region-dependent reliability of each sensor. This design limits robustness against camera and LiDAR degradation caused by occlusion, visual corruption, adverse weather, and long-range sparsity. To overcome this limitation, we propose **DRUM (Dense Reliability Utilization Module)**, a reliability-aware BEV fusion framework that modulates each modality according to how informative it is in different parts of a scene. Rather than using a fixed fusion rule, DRUM learns a spatially varying gating signal from camera and LiDAR features that responds to local sensor degradation, strengthening informative regions and suppressing degraded observations. This enables the fused representation to adapt to local sensor quality. DRUM achieves state-of-the-art performance on aiMotive across diverse scenarios, controlled corner cases, and long-range detection, and further generalizes to nuScenes with competitive accuracy while maintaining efficient fusion-module overhead. Controlled degradation experiments further show that the learned gates respond selectively to the degraded modality.
 
 ---
 
 ## Highlights
 
-- **Dense reliability-aware fusion** for camera-LiDAR BEV perception.
-- **Adaptive Region Assignment (ARA)** to discover latent reliability regions without hand-crafted partitions.
-- **Region-wise Feature Aggregation (RFA)** to summarize modality-specific evidence inside each reliability region.
-- **Shared Gating Network (SGN)** to predict non-competitive sigmoid gates for each modality.
-- Strong robustness under adverse weather, controlled sensor degradation, and long-range sparsity.
+- **Dense, region-level reliability.** Reliability is estimated per latent BEV region and projected back to a dense map, instead of a single global fusion weight.
+- **Non-competitive gating.** Independent sigmoid gates let camera and LiDAR be trusted, suppressed, or *both* suppressed where neither is informative.
+- **Lightweight.** Adds only 0.93M parameters on aiMotive, and has the lowest end-to-end latency among the compared methods on both aiMotive and nuScenes.
+- **Verified gates.** The learned gates fall selectively for the degraded modality, and follow the degraded location within a scene.
 
 ---
 
-## Method Summary
+## Method
 
-Given BEV features from multiple modalities, DRUM estimates a dense reliability map for each modality and uses it to modulate the corresponding BEV feature before fusion.
+Given camera and LiDAR BEV features, DRUM estimates a dense reliability map for each modality in three steps.
 
-For camera and LiDAR features, DRUM performs the following steps.
+| Step | Module | What it does |
+| :---: | --- | --- |
+| **1** | **ARA** — Adaptive Region Assignment | Softly assigns every BEV location to a small set of learned latent reliability regions (no hand-crafted partitions). |
+| **2** | **RFA** — Region-wise Feature Aggregation | Pools camera and LiDAR evidence inside each region into modality-specific region descriptors. |
+| **3** | **SGN** — Shared Gating Network | Predicts an independent sigmoid gate per modality and region, then projects the gates back to dense BEV reliability maps. |
 
-### 1. Adaptive Region Assignment
-
-DRUM partitions the BEV space into a small number of latent reliability regions.
-
-Instead of using fixed spatial grids, DRUM learns region prototypes and softly assigns each BEV location to these regions. The assignment is computed on a downsampled BEV grid for efficiency and then upsampled for dense modulation.
-
-This produces an assignment map:
+Each modality is modulated by its own map before fusion:
 
 ```text
-A[i, r]
+camera_feature = camera_feature * G_camera
+lidar_feature  = lidar_feature  * G_lidar
 ```
 
-where `i` is a BEV location and `r` is a latent reliability region.
-
-The assignment map indicates how strongly each BEV location belongs to each reliability region.
-
-### 2. Region-wise Feature Aggregation
-
-For each modality, DRUM aggregates BEV features within each reliability region.
-
-This produces modality-specific region descriptors:
-
-```text
-F[r, camera], F[r, lidar]
-```
-
-Each descriptor summarizes the evidence of one modality inside a learned reliability region.
-
-### 3. Shared Gating Network
-
-DRUM predicts reliability gates for each modality and each region.
-
-Unlike softmax-based competitive fusion, DRUM uses independent sigmoid gates. Therefore, camera and LiDAR are not forced to compete with each other. Both modalities can be trusted, suppressed, or partially used depending on local reliability.
-
-The region-level gates are projected back to dense BEV reliability maps:
-
-```text
-G[i, camera], G[i, lidar]
-```
-
-Finally, each modality feature is modulated by its reliability map before fusion:
-
-```text
-camera_feature = camera_feature * camera_reliability
-lidar_feature  = lidar_feature  * lidar_reliability
-```
-
-The modulated features are then fused and passed to the detection head.
-
----
-
-## Training Objective
-
-DRUM is trained with the standard detection loss and two regularization terms for stable region assignment:
+DRUM is trained with the detection loss and two regularizers for stable region assignment:
 
 ```text
 L_total = L_task + lambda_ent * L_ent + lambda_bal * L_bal
 ```
 
-where:
+`L_ent` encourages confident region assignment, and `L_bal` prevents region collapse by encouraging balanced region usage.
 
-- `L_task` is the 3D object detection loss.
-- `L_ent` encourages confident region assignment.
-- `L_bal` prevents collapse by encouraging balanced region usage.
+The implementation follows a BEVDepth-style pipeline. After reliability-aware fusion, the fused BEV representation is refined by a lightweight BEV network and passed to a CenterPoint-style detection head.
 
 ---
 
-## Experimental Results
+## Results
 
-We evaluate DRUM on the aiMotive dataset under three robustness-oriented settings:
+### aiMotive
 
-- Diverse driving scenarios
-- Controlled corner cases
-- Distant object detection beyond 75 m
+All-point AP / 11-point AP. *Overall* is computed over predictions pooled across all four scenarios; corner cases report the mean over the four corruption types.
 
-Metrics are reported as:
+| Setting | BEVFusion | HyperDUM | **DRUM (Ours)** | Gain over HyperDUM |
+| --- | :---: | :---: | :---: | :---: |
+| Diverse scenarios (Overall) | 65.7 / 64.8 | 66.7 / 66.0 | **69.1 / 67.6** | **+2.4 / +1.6** |
+| Corner cases (Mean of MB, OE, UE, LF) | 63.8 / 62.8 | 65.2 / 64.6 | **68.6 / 67.3** | **+3.4 / +2.7** |
+| Long range > 75 m (Overall) | 45.8 / 46.9 | 46.5 / 48.3 | **52.2 / 52.7** | **+5.7 / +4.4** |
 
-```text
-all-point AP / 11-point AP
-```
+All aiMotive results are averaged over three random seeds. The gains are largest at long range and in rain (+17.1 all-point AP at > 75 m in rain), where sensor evidence is most uneven across space.
 
-### Main Results on aiMotive
+### nuScenes (val)
 
-| Setting | BEVFusion | HyperDUM | DRUM (Ours) | Gain over HyperDUM |
-| --- | ---: | ---: | ---: | ---: |
-| Diverse scenarios | 65.67 / 64.79 | 66.70 / 66.00 | **69.13 / 67.60** | **+2.43 / +1.60** |
-| Corner cases | 63.79 / 62.75 | 65.16 / 64.62 | **68.58 / 67.33** | **+3.42 / +2.71** |
-| Distant scenarios >75 m | 45.84 / 46.87 | 46.52 / 48.27 | **52.20 / 52.68** | **+5.68 / +4.41** |
+| Method | mAP | NDS |
+| --- | :---: | :---: |
+| BEVFusion (reported) | 68.5 | 71.4 |
+| BEVFusion (retrained under our protocol) | 69.2 | 71.9 |
+| HyperDUM (same protocol) | 67.8 | 71.0 |
+| **DRUM (Ours)** | **70.9** | **72.9** |
 
-DRUM consistently improves robustness across diverse driving scenes, controlled sensor corruptions, and long-range detection scenarios. The gains are especially large in distant scenarios, where sparse LiDAR returns and reduced visual resolution make reliable fusion more challenging.
+### Efficiency
 
-### Key Observations
+End-to-end latency on one RTX 3090, batch size 1, FP32.
 
-DRUM shows strong improvements in scenarios where sensor reliability is spatially uneven.
+| Dataset | Method | ΔParams | Latency (ms) |
+| --- | --- | :---: | :---: |
+| aiMotive | LDU | 44.04M | 136.6 |
+| | HyperDUM | 1.15M | 134.6 |
+| | **DRUM (Ours)** | **0.93M** | **121.2** |
+| nuScenes | DeepInteraction | 1.006M | 555.6 |
+| | SparseFusion | 0.361M | 238.1 |
+| | GAFusion | 9.301M | 450.1 |
+| | **DRUM (Ours)** | 1.393M | **232.0** |
 
-In diverse driving scenarios, DRUM improves the mean performance over HyperDUM by 2.43 all-point AP and 1.60 11-point AP.
+---
 
-In controlled corner cases, DRUM improves over HyperDUM by 3.42 all-point AP and 2.71 11-point AP, showing robustness against both camera-side and LiDAR-side degradation.
+## Do the Gates Track Sensor Degradation?
 
-In distant scenarios beyond 75 m, DRUM improves over HyperDUM by 5.68 all-point AP and 4.41 11-point AP, demonstrating strong robustness under long-range sparsity.
+<p align="center">
+  <img src="assets/gate_response.png" width="85%">
+</p>
 
-These results suggest that dense reliability-aware modulation is particularly effective when sensor evidence becomes uneven across space.
+Holding the scene fixed and increasing only the corruption severity, the gate of the **degraded** modality drops (camera: 0.49 &rarr; 0.17 under blur; LiDAR: 0.505 &rarr; 0.438 under fog), while the gate of the **intact** modality stays flat (dashed). When only part of the camera view is blurred, DRUM suppresses the camera gate by 47% inside the blurred region versus 2% outside, and loses only 0.8 AP in that region (BEVFusion: 3.3).
+
+---
+
+## Visualization
+
+**Reliability maps.** Red: camera gate > LiDAR gate; blue: the opposite. At night (left) the camera is trusted only where the scene is lit; in the urban scene (right) motion-blurred vegetation and the far lane are assigned to LiDAR.
+
+<p align="center">
+  <img src="assets/reliability_map.jpg" width="100%">
+</p>
+
+**Qualitative comparison** under rain, night, and LiDAR sparsity (Ground Truth / BEVFusion / HyperDUM / DRUM).
+
+<p align="center">
+  <img src="assets/qualitative.jpg" width="100%">
+</p>
+
+**Diverse driving scenarios** (highway, urban, night, rain).
+
+<p align="center">
+  <img src="assets/scenarios.jpg" width="100%">
+</p>
 
 ---
 
@@ -224,6 +234,27 @@ torchrun --nproc_per_node=4 exps/eval.py --ckpt_path /path/to/checkpoint.ckpt
 ```bash
 python exps/inference.py --ckpt_path /path/to/checkpoint.ckpt
 ```
+
+---
+
+## Citation
+
+If you find DRUM useful in your research, please cite:
+
+```bibtex
+@inproceedings{kim2027drum,
+  title     = {DRUM: Dense Reliability Utilization Module for Robust Autonomous Driving Perception},
+  author    = {Kim, Junhyung and Kang, Mingu and Choi, YunSeok},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence (AAAI)},
+  year      = {2027}
+}
+```
+
+---
+
+## Acknowledgements
+
+This codebase builds on [BEVDepth](https://github.com/Megvii-BaseDetection/BEVDepth) and the [aiMotive dataset dev-kit](https://github.com/aimotive/aimotive_dataset). We thank the authors for releasing their code.
 
 ---
 
