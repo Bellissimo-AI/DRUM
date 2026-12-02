@@ -29,6 +29,7 @@
 ## News
 
 - **[2026.12]** DRUM has been accepted to **AAAI 2027**. The arXiv version and paper PDF are coming soon.
+- **[2026.05]** The DRUM code has been released.
 
 ---
 
