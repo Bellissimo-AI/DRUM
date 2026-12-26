@@ -10,11 +10,11 @@
 **AAAI 2027**
 
 <a href="https://bellissimo-ai.github.io/DRUM-page/"><img src="https://img.shields.io/badge/Project-Page-1f72ff?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Project Page"></a>
-<img src="https://img.shields.io/badge/arXiv-Coming%20Soon-b31b1b?style=for-the-badge&logo=arxiv&logoColor=white" alt="arXiv (soon)">
-<img src="https://img.shields.io/badge/Paper-Coming%20Soon-4b4b4b?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="Paper (soon)">
+<a href="https://arxiv.org/abs/2612.24207"><img src="https://img.shields.io/badge/arXiv-2612.24207-b31b1b?style=for-the-badge&logo=arxiv&logoColor=white" alt="arXiv:2612.24207"></a>
+<a href="https://arxiv.org/pdf/2612.24207"><img src="https://img.shields.io/badge/Paper-PDF-4b4b4b?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="Paper PDF"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey?style=for-the-badge" alt="License"></a>
 
-[**Project Page**](https://bellissimo-ai.github.io/DRUM-page/) &nbsp;|&nbsp; **arXiv** (soon) &nbsp;|&nbsp; **Paper** (soon) &nbsp;|&nbsp; [**BibTeX**](#citation)
+[**Project Page**](https://bellissimo-ai.github.io/DRUM-page/) &nbsp;|&nbsp; [**arXiv**](https://arxiv.org/abs/2612.24207) &nbsp;|&nbsp; [**Paper**](https://arxiv.org/pdf/2612.24207) &nbsp;|&nbsp; [**BibTeX**](#citation)
 
 </div>
 
@@ -28,7 +28,7 @@
 
 ## News
 
-- **[2026.12]** DRUM has been accepted to **AAAI 2027**. The arXiv version and paper PDF are coming soon.
+- **[2026.12]** DRUM has been accepted to **AAAI 2027**. The paper is available on [arXiv](https://arxiv.org/abs/2612.24207) ([PDF](https://arxiv.org/pdf/2612.24207)).
 - **[2026.05]** The DRUM code has been released.
 
 ---
